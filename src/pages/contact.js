@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import Head from "next/head";
-import Link from "next/link";
 import Navbar from "../components/navbar";
+import { FaSpinner } from "react-icons/fa";
 import { FaPhone, FaEnvelope, FaMapMarkerAlt, FaClock, FaInstagram, FaWhatsapp } from "react-icons/fa";
 
 export default function Contact() {
@@ -13,25 +13,155 @@ export default function Contact() {
         message: ""
     });
 
-    const handleChange = (e) => {
-        setFormData({
-            ...formData,
-            [e.target.name]: e.target.value
-        });
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [errors, setErrors] = useState({});
+
+    const nameRef = useRef(null);
+    const emailRef = useRef(null);
+    const phoneRef = useRef(null);
+    const subjectRef = useRef(null);
+    const messageRef = useRef(null);
+
+    useEffect(() => {
+        const setTurkishValidation = () => {
+            const refs = [
+                { ref: nameRef, message: 'Lütfen ad ve soyadınızı giriniz.' },
+                { ref: emailRef, message: 'Lütfen e-posta adresinizi giriniz.', emailMessage: 'Lütfen geçerli bir e-posta adresi giriniz.' },
+                { ref: phoneRef, message: 'Lütfen telefon numaranızı giriniz.' },
+                { ref: subjectRef, message: 'Lütfen konu başlığı yazınız.' },
+                { ref: messageRef, message: 'Lütfen mesajınızı yazınız.' }
+            ];
+
+            refs.forEach(({ ref, message, emailMessage }) => {
+                if (ref.current) {
+                    ref.current.addEventListener('invalid', function(e) {
+                        e.preventDefault();
+
+                        if (this.validity.valueMissing) {
+                            this.setCustomValidity(message);
+                        } else if (this.validity.typeMismatch && emailMessage) {
+                            this.setCustomValidity(emailMessage);
+                        }
+                    });
+
+                    ref.current.addEventListener('input', function() {
+                        this.setCustomValidity('');
+                    });
+                }
+            });
+        };
+
+        setTurkishValidation();
+    }, []);
+
+    const validateForm = () => {
+        const newErrors = {};
+
+        if (!formData.name.trim()) {
+            newErrors.name = 'Lütfen ad ve soyadınızı giriniz.';
+        }
+
+        if (!formData.email.trim()) {
+            newErrors.email = 'Lütfen e-posta adresinizi giriniz.';
+        } else if (!/\S+@\S+\.\S+/.test(formData.email)) {
+            newErrors.email = 'Lütfen geçerli bir e-posta adresi giriniz.';
+        }
+
+        if (!formData.phone.trim()) {
+            newErrors.phone = 'Lütfen telefon numaranızı giriniz.';
+        } else if (formData.phone.length < 9) {
+            newErrors.phone = 'Lütfen geçerli bir telefon numarası giriniz.';
+        }
+
+        if (!formData.subject.trim()) {
+            newErrors.subject = 'Lütfen konu başlığı yazınız.';
+        }
+
+        if (!formData.message.trim()) {
+            newErrors.message = 'Lütfen mesajınızı yazınız.';
+        }
+
+        setErrors(newErrors);
+        return Object.keys(newErrors).length === 0;
     };
 
-    const handleSubmit = (e) => {
+    const handleChange = (e) => {
+        const { name, value } = e.target;
+
+        if (name === 'phone') {
+            // Sadece rakam ve boşluk kabul et
+            let phoneValue = value.replace(/[^0-9\s]/g, '');
+
+            // Maksimum 9 karakter (05 hariç)
+            if (phoneValue.length > 9) {
+                phoneValue = phoneValue.substring(0, 9);
+            }
+
+            setFormData({
+                ...formData,
+                phone: phoneValue
+            });
+        } else {
+            setFormData({
+                ...formData,
+                [name]: value
+            });
+        }
+
+        if (errors[name]) {
+            setErrors(prev => ({
+                ...prev,
+                [name]: ''
+            }));
+        }
+    };
+
+    const handleSubmit = async (e) => {
         e.preventDefault();
 
-        console.log("Form data:", formData);
-        alert("Mesajınız gönderildi! En kısa sürede size dönüş yapacağız.");
-        setFormData({
-            name: "",
-            email: "",
-            phone: "",
-            subject: "",
-            message: ""
-        });
+        if (!validateForm()) {
+            return;
+        }
+
+        setIsSubmitting(true);
+
+        const phoneWithPrefix = formData.phone ? "05" + formData.phone : "";
+
+        const submitData = {
+            ...formData,
+            phone: phoneWithPrefix
+        };
+
+        try {
+            const response = await fetch('/api/send-email', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(submitData),
+            });
+
+            const result = await response.json();
+
+            if (response.ok) {
+                alert("Mesajınız başarıyla gönderildi! En kısa sürede size dönüş yapacağız.");
+                setFormData({
+                    name: "",
+                    email: "",
+                    phone: "",
+                    subject: "",
+                    message: ""
+                });
+                setErrors({});
+            } else {
+                alert(result.message || 'Bir hata oluştu');
+            }
+        } catch (error) {
+            console.error('Form gönderme hatası:', error);
+            alert("Bağlantı hatası. Lütfen tekrar deneyin.");
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     return (
@@ -59,7 +189,7 @@ export default function Contact() {
             <section className="py-16 bg-white">
                 <div className="max-w-7xl mx-auto px-4">
                     <div className="grid lg:grid-cols-2 gap-12">
-                        {/*İletişim Bilgileri */}
+                        {/* İletişim Bilgileri */}
                         <div className="space-y-8">
                             <div>
                                 <h2 className="text-3xl font-bold text-gray-800 mb-6">İletişim Bilgileri</h2>
@@ -90,9 +220,7 @@ export default function Contact() {
                                     <FaMapMarkerAlt className="text-2xl text-[#CA8A04]" />
                                     <div>
                                         <h3 className="font-semibold text-gray-800">Adres</h3>
-                                        <p className="text-gray-600">Kemalpaşa Mah.
-                                            Adnan Menderes Blv.
-                                            No:38/2 İnegöl, Bursa</p>
+                                        <p className="text-gray-600">Kemalpaşa Mah. Adnan Menderes Blv. No:38/2 İnegöl, Bursa</p>
                                     </div>
                                 </div>
 
@@ -122,53 +250,78 @@ export default function Contact() {
                             </div>
                         </div>
 
-                        {/* Sağ taraf - İletişim Formu */}
+                        {/* İletişim Formu */}
                         <div className="bg-gray-50 p-8 rounded-2xl">
                             <h2 className="text-2xl font-bold text-gray-800 mb-6">Mesaj Gönder</h2>
-                            <form onSubmit={handleSubmit} className="space-y-6">
+                            <form onSubmit={handleSubmit} className="space-y-6" noValidate>
                                 <div className="grid md:grid-cols-2 gap-4">
                                     <div>
                                         <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-2">
                                             Ad Soyad *
                                         </label>
                                         <input
+                                            ref={nameRef}
                                             type="text"
                                             id="name"
                                             name="name"
                                             value={formData.name}
                                             onChange={handleChange}
-                                            required
-                                            className=" text-gray-700 w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#CA8A04] focus:border-transparent"
+                                            disabled={isSubmitting}
+                                            className={`text-gray-700 w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-[#CA8A04] focus:border-transparent disabled:opacity-50 ${
+                                                errors.name ? 'border-red-500' : 'border-gray-300'
+                                            }`}
                                         />
+                                        {errors.name && (
+                                            <p className="mt-1 text-sm text-red-600">{errors.name}</p>
+                                        )}
                                     </div>
                                     <div>
                                         <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2">
                                             E-posta *
                                         </label>
                                         <input
+                                            ref={emailRef}
                                             type="email"
                                             id="email"
                                             name="email"
                                             value={formData.email}
                                             onChange={handleChange}
-                                            required
-                                            className=" text-gray-700 w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#CA8A04] focus:border-transparent"
+                                            disabled={isSubmitting}
+                                            className={`text-gray-700 w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-[#CA8A04] focus:border-transparent disabled:opacity-50 ${
+                                                errors.email ? 'border-red-500' : 'border-gray-300'
+                                            }`}
                                         />
+                                        {errors.email && (
+                                            <p className="mt-1 text-sm text-red-600">{errors.email}</p>
+                                        )}
                                     </div>
                                 </div>
 
                                 <div>
                                     <label htmlFor="phone" className="block text-sm font-medium text-gray-700 mb-2">
-                                        Telefon
+                                        Telefon *
                                     </label>
-                                    <input
-                                        type="tel"
-                                        id="phone"
-                                        name="phone"
-                                        value={formData.phone}
-                                        onChange={handleChange}
-                                        className=" text-gray-700 w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#CA8A04] focus:border-transparent"
-                                    />
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-3 text-gray-700 font-medium bg-gray-200 px-2 py-1 rounded text-sm border-r border-gray-300">
+                                            05
+                                        </span>
+                                        <input
+                                            ref={phoneRef}
+                                            type="tel"
+                                            id="phone"
+                                            name="phone"
+                                            value={formData.phone}
+                                            onChange={handleChange}
+                                            disabled={isSubmitting}
+                                            placeholder="XX XXX XX XX"
+                                            className={`text-gray-700 w-full pl-14 pr-4 py-3 border rounded-lg focus:ring-2 focus:ring-[#CA8A04] focus:border-transparent disabled:opacity-50 ${
+                                                errors.phone ? 'border-red-500' : 'border-gray-300'
+                                            }`}
+                                        />
+                                    </div>
+                                    {errors.phone && (
+                                        <p className="mt-1 text-sm text-red-600">{errors.phone}</p>
+                                    )}
                                 </div>
 
                                 <div>
@@ -176,14 +329,20 @@ export default function Contact() {
                                         Konu *
                                     </label>
                                     <input
+                                        ref={subjectRef}
                                         type="text"
                                         id="subject"
                                         name="subject"
                                         value={formData.subject}
                                         onChange={handleChange}
-                                        required
-                                        className="text-gray-700 w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#CA8A04] focus:border-transparent"
+                                        disabled={isSubmitting}
+                                        className={`text-gray-700 w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-[#CA8A04] focus:border-transparent disabled:opacity-50 ${
+                                            errors.subject ? 'border-red-500' : 'border-gray-300'
+                                        }`}
                                     />
+                                    {errors.subject && (
+                                        <p className="mt-1 text-sm text-red-600">{errors.subject}</p>
+                                    )}
                                 </div>
 
                                 <div>
@@ -191,21 +350,35 @@ export default function Contact() {
                                         Mesajınız *
                                     </label>
                                     <textarea
+                                        ref={messageRef}
                                         id="message"
                                         name="message"
                                         value={formData.message}
                                         onChange={handleChange}
-                                        required
+                                        disabled={isSubmitting}
                                         rows="5"
-                                        className="text-gray-700 w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#CA8A04] focus:border-transparent resize-none"
+                                        className={`text-gray-700 w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-[#CA8A04] focus:border-transparent resize-none disabled:opacity-50 ${
+                                            errors.message ? 'border-red-500' : 'border-gray-300'
+                                        }`}
                                     ></textarea>
+                                    {errors.message && (
+                                        <p className="mt-1 text-sm text-red-600">{errors.message}</p>
+                                    )}
                                 </div>
 
                                 <button
                                     type="submit"
-                                    className="w-full bg-gradient-to-r from-[#CA8A04] to-yellow-600 hover:from-yellow-600 hover:to-[#CA8A04] text-white font-semibold py-3 px-6 rounded-lg transition-all duration-300 transform hover:scale-105 hover:shadow-xl"
+                                    disabled={isSubmitting}
+                                    className="w-full bg-gradient-to-r from-[#CA8A04] to-yellow-600 hover:from-yellow-600 hover:to-[#CA8A04] text-white font-semibold py-3 px-6 rounded-lg transition-all duration-300 transform hover:scale-105 hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center"
                                 >
-                                    Mesaj Gönder
+                                    {isSubmitting ? (
+                                        <>
+                                            <FaSpinner className="animate-spin mr-2" />
+                                            Gönderiliyor...
+                                        </>
+                                    ) : (
+                                        'Mesaj Gönder'
+                                    )}
                                 </button>
                             </form>
                         </div>
@@ -218,26 +391,30 @@ export default function Contact() {
                 <div className="max-w-7xl mx-auto px-4">
                     <h2 className="text-3xl font-bold text-gray-800 text-center mb-12">Konum</h2>
                     <div className="bg-white p-8 rounded-2xl shadow-lg">
-                        <div className="h-96 bg-gray-200 rounded-lg flex items-center justify-center">
-                            <div className="text-center">
-                                <FaMapMarkerAlt className="text-6xl text-[#CA8A04] mx-auto mb-4" />
-                                <p className="text-gray-600">Harita burada görüntülenecek</p>
-                                <p className="text-sm text-gray-500 mt-2">İnegöl, Bursa</p>
-                            </div>
+                        <div className="h-96 rounded-lg overflow-hidden">
+                            <iframe
+                                src="https://maps.google.com/maps?q=40.07363758314478,29.506531654933518+(Avcı+Hukuk+%26+Danışmanlık+-+Google+Haritalar)&z=16&output=embed"
+                                width="100%"
+                                height="100%"
+                                style={{ border: 0 }}
+                                allowFullScreen=""
+                                loading="lazy"
+                                referrerPolicy="no-referrer-when-downgrade"
+                                title="Avcı Hukuk & Danışmanlık Konum"
+                            ></iframe>
                         </div>
                     </div>
                 </div>
             </section>
 
-            {/*  İletişim */}
+            {/*  Footer yan sanayi */}
             <section className="py-16 bg-gradient-to-r from-[#111827] to-[#1f2937] text-white">
                 <div className="max-w-4xl mx-auto px-4 text-center">
                     <h2 className="text-3xl font-bold mb-6">Acil Hukuki Destek Mi Arıyorsunuz?</h2>
                     <p className="text-xl mb-8 text-gray-300">
-                        Hemen arayın, size yardımcı olalım.
+                        İletişime Geçin, size yardımcı olalım.
                     </p>
                     <div className="flex flex-col sm:flex-row gap-4 justify-center">
-
                         <a
                             href="https://wa.me/+905551691616"
                             target="_blank"
